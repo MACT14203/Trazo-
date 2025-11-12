@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Trazo de Nombre: ALE (PWA)</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b0d10">
+<style>
+  :root{
+    --bg:#0b0d10;
+    --ink:#3ddc97;
+    --ink2:#58a6ff;
+    --accent:#ffd166;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial;
+    background:#0b0d10; color:#e6edf3; min-height:100svh; display:flex; flex-direction:column;
+  }
+  header{padding:16px 20px; display:flex; align-items:center; gap:12px}
+  header h1{font-size:20px; margin:0}
+  header .pill{font-size:12px; color:#0b0d10; background:var(--accent); padding:4px 10px; border-radius:999px}
+  main{flex:1; display:grid; place-items:center; padding:10px 12px}
+  .card{
+    width:min(980px, 96vw);
+    background:#0f1420;
+    border:1px solid #202735; border-radius:18px; box-shadow: 0 10px 40px rgba(0,0,0,.45);
+    padding:14px; display:grid; gap:12px;
+  }
+  .topbar{display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap}
+  .left{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+  .badge{padding:4px 10px; border-radius:999px; background:#17202b; border:1px solid #223044; color:#b9c6d3; font-size:12px}
+  .progress{--val:0; position:relative; height:12px; background:#121820; border:1px solid #1f2836; border-radius:999px; overflow:hidden; min-width:180px;}
+  .progress::after{content:""; position:absolute; inset:0 auto 0 0; width:calc(var(--val) * 1%); background:linear-gradient(90deg, var(--ink), var(--ink2));}
+  .progress label{position:absolute; inset:0; display:grid; place-items:center; font-size:11px; color:#a9b7c5}
+
+  /* Área de trabajo en dos columnas (canvas + mascota lateral) */
+  .workarea{
+    display:grid;
+    grid-template-columns: 1fr 160px;
+    gap:12px;
+    align-items:stretch;
+  }
+
+  .canvasWrap{
+    position:relative; width:100%; aspect-ratio: 4/3; border-radius:14px; overflow:hidden;
+    background: #0a0e14; border:1px solid #1c2432;
+    touch-action: none;
+  }
+  canvas{width:100%; height:100%; display:block; touch-action: none;}
+  .celebrate{position:absolute; inset:0; pointer-events:none}
+
+  /* Barra lateral con mascota (desktop/tablet ancho) */
+  .mascot-rail{
+    background:#0e1420; border:1px solid #1c2432; border-radius:14px;
+    display:flex; align-items:center; justify-content:center;
+    padding:10px; position:relative; overflow:hidden;
+  }
+  .mascot-rail img{
+    width:100%; height:auto; max-width:140px; object-fit:contain;
+    pointer-events:none; opacity:.96;
+    filter: drop-shadow(0 10px 16px rgba(0,0,0,.45));
+    animation: floatY 4.8s ease-in-out infinite, sway 7.2s ease-in-out infinite;
+  }
+
+  /* Mascota en esquina (móvil) */
+  .mascot-corner{
+    position:absolute; right:8px; bottom:8px;
+    width:110px; max-width:35vw;
+    pointer-events:none; opacity:.95;
+    filter: drop-shadow(0 10px 16px rgba(0,0,0,.45));
+    animation: floatY 4.8s ease-in-out infinite, sway 7.2s ease-in-out infinite;
+    display:none;
+    z-index:3;
+  }
+
+  @keyframes floatY { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-10px)} }
+  @keyframes sway   { 0%,100%{transform:translateY(0) rotate(0)} 50%{transform:translateY(-6px) rotate(2deg)} }
+
+  .hint{font-size:12px; color:#9fb6cc; opacity:.85}
+  footer{display:flex; justify-content:center; padding:10px 0 16px; color:#7b8b9e; font-size:12px}
+  .level{padding:4px 10px; border-radius:10px; background:#0c1320; border:1px solid #1e2c42; color:#b8c8d9; font-size:12px}
+
+  @media (max-width: 760px){
+    .workarea{ grid-template-columns: 1fr; }
+    .mascot-rail{ display:none; }
+    .mascot-corner{ display:block; }
+  }
+
+  button, select{
+    background:#111824; color:#dbe7f5; border:1px solid #203045; padding:10px 12px; border-radius:12px; cursor:pointer;
+    font-weight:600; letter-spacing:.2px; transition:.2s transform, .2s background, .2s border-color;
+  }
+  button:hover{border-color:#345274; transform:translateY(-1px)}
+  button.primary{background:#172132; border-color:#2d415b}
+  button.good{background:#0f2415; border-color:#1f5f36}
+  button.warn{background:#241010; border-color:#5f2a2a}
+  button.ghost{background:#0e1420}
+</style>
+</head>
+<body>
+  <header>
+    <h1>Traza tu nombre</h1>
+    <span class="pill">A → L → E → ALE</span>
+  </header>
+
+  <main>
+    <section class="card" aria-label="Área de práctica de trazo">
+      <div class="topbar">
+        <div class="left">
+          <span class="badge" id="letterBadge" aria-live="polite">Letra: A</span>
+          <div class="progress" id="progressBar" style="--val:0">
+            <label id="progressLabel">Progreso 0%</label>
+          </div>
+          <span class="level" id="levelText">Nivel: Intermedio • Meta ≥ 85%</span>
+        </div>
+        <div class="controls">
+          <button class="primary" id="btnPrev">← Anterior</button>
+          <button class="primary" id="btnNext">Siguiente →</button>
+          <button class="good" id="btnDemo">Mostrar guía</button>
+          <button class="ghost" id="btnSpeak">Escuchar</button>
+          <button class="warn" id="btnClear">Borrar</button>
+          <button class="ghost" id="btnRecalc">Recalibrar tamaño</button>
+        </div>
+        <div class="controls">
+          <select id="difficulty" title="Dificultad">
+            <option value="basic">Básico</option>
+            <option value="medium" selected>Intermedio</option>
+            <option value="tight">Avanzado</option>
+            <option value="ultra">Ultra (muy fino)</option>
+          </select>
+          <select id="brush" title="Tamaño del pincel">
+            <option value="16">Pincel: 16</option>
+            <option value="22">Pincel: 22</option>
+            <option value="28" selected>Pincel: 28</option>
+            <option value="34">Pincel: 34</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="workarea">
+        <div class="canvasWrap">
+          <canvas id="trace"></canvas>
+          <canvas id="confetti" class="celebrate"></canvas>
+          <img class="mascot-corner" src="https://i.imgur.com/Jovkm5Z.png" alt="Mascota decorativa" aria-hidden="true">
+        </div>
+
+        <aside class="mascot-rail" aria-hidden="true">
+          <img src="https://i.imgur.com/Jovkm5Z.png" alt="">
+        </aside>
+      </div>
+
+      <p class="hint">
+        Traza <strong>encima de la línea</strong> (guía al 30% de opacidad). Metas: Básico 75% • Intermedio 85% • Avanzado 95% • Ultra 100%.
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    “ALE” con metas por nivel y mascota al lado / esquina ✨
+  </footer>
+
+<script>
+/* ====== Estado y refs ====== */
+const state = {
+  letters: ["A","L","E","ALE"],
+  idx: 0,
+  goalPct: 0.85,
+  coverage: 0,
+  paintedIndex: new Set(),
+  maskCount:0,
+  brushSize: 28,
+  isDrawing:false,
+  lastPoint:null,
+  difficulty:"medium",
+};
+const els = {
+  canvas: document.getElementById('trace'),
+  confetti: document.getElementById('confetti'),
+  progressBar: document.getElementById('progressBar'),
+  progressLabel: document.getElementById('progressLabel'),
+  letterBadge: document.getElementById('letterBadge'),
+  btnPrev: document.getElementById('btnPrev'),
+  btnNext: document.getElementById('btnNext'),
+  btnClear: document.getElementById('btnClear'),
+  btnDemo: document.getElementById('btnDemo'),
+  btnSpeak: document.getElementById('btnSpeak'),
+  btnRecalc: document.getElementById('btnRecalc'),
+  brush: document.getElementById('brush'),
+  difficulty: document.getElementById('difficulty'),
+  levelText: document.querySelector('#levelText'),
+};
+const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+let ctx, w, h;
+let maskCanvas, maskCtx, maskData;
+let guideCanvas, guideCtx;
+let paintLayer, paintCtx;
+let confettiCtx;
+let speakOnce = false;
+
+/* ====== Metas por nivel ====== */
+const goalMap = { basic: 0.75, medium: 0.85, tight: 0.95, ultra: 1.0 };
+function applyGoalFromDifficulty(){
+  state.goalPct = goalMap[state.difficulty] ?? 0.85;
+  const labelMap = { basic:'Básico', medium:'Intermedio', tight:'Avanzado', ultra:'Ultra' };
+  const goalLabel = Math.round(state.goalPct*100);
+  els.levelText.textContent = `Nivel: ${labelMap[state.difficulty]||'Intermedio'} • Meta ≥ ${goalLabel}%`;
+}
+
+/* ====== Canvas setup ====== */
+function resizeCanvas(){
+  const rect = els.canvas.getBoundingClientRect();
+  const safeW = Math.max(200, rect.width);
+  const safeH = Math.max(150, rect.height);
+
+  w = Math.floor(safeW * dpr);
+  h = Math.floor(safeH * dpr);
+
+  els.canvas.width = w; els.canvas.height = h;
+  ctx = els.canvas.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+
+  paintLayer = document.createElement('canvas');
+  paintLayer.width = w; paintLayer.height = h;
+  paintCtx = paintLayer.getContext('2d');
+  paintCtx.setTransform(dpr,0,0,dpr,0,0);
+
+  maskCanvas = document.createElement('canvas');
+  maskCanvas.width = w; maskCanvas.height = h;
+  maskCtx = maskCanvas.getContext('2d');
+  maskCtx.setTransform(dpr,0,0,dpr,0,0);
+
+  guideCanvas = document.createElement('canvas');
+  guideCanvas.width = w; guideCanvas.height = h;
+  guideCtx = guideCanvas.getContext('2d');
+  guideCtx.setTransform(dpr,0,0,dpr,0,0);
+
+  els.confetti.width = w; els.confetti.height = h;
+  confettiCtx = els.confetti.getContext('2d');
+  confettiCtx.setTransform(dpr,0,0,dpr,0,0);
+
+  buildMasks(currentText());
+  redraw();
+}
+window.addEventListener('resize', debounce(resizeCanvas, 200));
+window.addEventListener('orientationchange', ()=> setTimeout(resizeCanvas, 200));
+
+document.addEventListener('DOMContentLoaded', ()=> {
+  requestAnimationFrame(()=> { resizeCanvas(); });
+  setTimeout(resizeCanvas, 300);
+});
+
+/* ====== Util ====== */
+function debounce(fn, ms){ let t; return (...args)=>{ clearTimeout(t); t=setTimeout(()=>fn(...args),ms); }; }
+
+/* ====== Geometría de letras (línea simple) ====== */
+function drawLetterGeometry(ctx, letter, box){
+  const {x, y, w: bw, h: bh} = box;
+  ctx.lineJoin = 'round';
+  ctx.lineCap  = 'round';
+  const guideWidth = Math.max(2, Math.round(Math.min(bw,bh) * 0.02));
+  function P(nx, ny){ return { X: x + nx*bw, Y: y + ny*bh }; }
+  function seg(a,b){ ctx.moveTo(a.X, a.Y); ctx.lineTo(b.X, b.Y); }
+
+  ctx.save();
+  ctx.strokeStyle = '#aab4c5';
+  ctx.globalAlpha = 0.30;
+  ctx.lineWidth = guideWidth;
+
+  ctx.beginPath();
+  if(letter === 'A'){
+    const a1 = P(0.15, 0.90), a2 = P(0.50, 0.10), a3 = P(0.85, 0.90);
+    seg(a1, a2); seg(a2, a3);
+    seg(P(0.35, 0.55), P(0.65, 0.55));
+  } else if(letter === 'L'){
+    seg(P(0.25, 0.10), P(0.25, 0.90));
+    seg(P(0.25, 0.90), P(0.80, 0.90));
+  } else if(letter === 'E'){
+    seg(P(0.80, 0.10), P(0.30, 0.10));
+    seg(P(0.30, 0.10), P(0.30, 0.90));
+    seg(P(0.30, 0.50), P(0.70, 0.50));
+    seg(P(0.30, 0.90), P(0.80, 0.90));
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+function drawWordALEGeometry(ctx, outer){
+  const gap = outer.w * 0.06;
+  const cellW = (outer.w - gap*2) / 3;
+  const boxes = [
+    { x: outer.x,           y: outer.y, w: cellW, h: outer.h },
+    { x: outer.x+cellW+gap, y: outer.y, w: cellW, h: outer.h },
+    { x: outer.x+2*(cellW+gap), y: outer.y, w: cellW, h: outer.h },
+  ];
+  drawLetterGeometry(ctx, 'A', boxes[0]);
+  drawLetterGeometry(ctx, 'L', boxes[1]);
+  drawLetterGeometry(ctx, 'E', boxes[2]);
+}
+
+/* ====== Construcción de máscara ====== */
+function buildMasks(text){
+  maskCtx.clearRect(0,0,w/dpr,h/dpr);
+  guideCtx.clearRect(0,0,w/dpr,h/dpr);
+  paintCtx.clearRect(0,0,w/dpr,h/dpr);
+  state.paintedIndex.clear();
+
+  const margin = Math.floor(Math.min(w,h)/dpr * 0.12);
+  const box = { x: margin, y: margin, w: (w/dpr) - margin*2, h: (h/dpr) - margin*2 };
+
+  const tolMap = { basic: 24, medium: 16, tight: 12, ultra: 8 };
+  const band = (tolMap[state.difficulty] ?? 16);
+
+  if(text === 'ALE') drawWordALEGeometry(guideCtx, box);
+  else               drawLetterGeometry(guideCtx, text, box);
+
+  maskCtx.save();
+  maskCtx.strokeStyle = 'white';
+  maskCtx.lineJoin = 'round';
+  maskCtx.lineCap  = 'round';
+  maskCtx.lineWidth = band;
+  maskCtx.beginPath();
+  if(text === 'ALE'){
+    const gap = box.w * 0.06;
+    const cellW = (box.w - gap*2) / 3;
+    const A = { x: box.x, y: box.y, w: cellW, h: box.h };
+    const L = { x: box.x+cellW+gap, y: box.y, w: cellW, h: box.h };
+    const E = { x: box.x+2*(cellW+gap), y: box.y, w: cellW, h: box.h };
+    drawLetterPath(maskCtx, 'A', A);
+    drawLetterPath(maskCtx, 'L', L);
+    drawLetterPath(maskCtx, 'E', E);
+  } else {
+    drawLetterPath(maskCtx, text, box);
+  }
+  maskCtx.stroke();
+  maskCtx.restore();
+
+  const raw = maskCtx.getImageData(0,0,w,h);
+  maskData = raw.data;
+  state.maskCount = 0;
+  for(let i=0;i<maskData.length;i+=4){
+    if(maskData[i] > 10){ state.maskCount++; }
+  }
+
+  updateProgress();
+  redraw();
+}
+function drawLetterPath(ctx, letter, box){
+  const {x, y, w: bw, h: bh} = box;
+  function P(nx, ny){ return { X: x + nx*bw, Y: y + ny*bh }; }
+  function seg(a,b){ ctx.moveTo(a.X, a.Y); ctx.lineTo(b.X, b.Y); }
+
+  if(letter === 'A'){
+    const a1 = P(0.15, 0.90), a2 = P(0.50, 0.10), a3 = P(0.85, 0.90);
+    seg(a1, a2); seg(a2, a3);
+    seg(P(0.35, 0.55), P(0.65, 0.55));
+  } else if(letter === 'L'){
+    seg(P(0.25, 0.10), P(0.25, 0.90));
+    seg(P(0.25, 0.90), P(0.80, 0.90));
+  } else if(letter === 'E'){
+    seg(P(0.80, 0.10), P(0.30, 0.10));
+    seg(P(0.30, 0.10), P(0.30, 0.90));
+    seg(P(0.30, 0.50), P(0.70, 0.50));
+    seg(P(0.30, 0.90), P(0.80, 0.90));
+  }
+}
+
+/* ====== Render ====== */
+function redraw(){
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w/dpr,h/dpr);
+
+  const g = ctx.createLinearGradient(0,0, 0, h/dpr);
+  g.addColorStop(0, '#0b0f16'); g.addColorStop(1, '#0a1018');
+  ctx.fillStyle = g; ctx.fillRect(0,0,w/dpr,h/dpr);
+
+  ctx.drawImage(paintLayer,0,0,w/dpr,h/dpr);
+
+  ctx.save();
+  ctx.globalAlpha = 0.30; // guía visible y suave
+  ctx.drawImage(guideCanvas,0,0,w/dpr,h/dpr);
+  ctx.restore();
+}
+
+/* ====== Entrada ====== */
+function getPos(evt){
+  const rect = els.canvas.getBoundingClientRect();
+  const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+  const clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+  return { x: (clientX - rect.left), y: (clientY - rect.top) };
+}
+function beginDraw(evt){ evt.preventDefault(); state.isDrawing = true; state.lastPoint = getPos(evt); }
+function endDraw(){ if(!state.isDrawing) return; state.isDrawing = false; state.lastPoint = null; checkCompletion(); }
+function drawMove(evt){
+  if(!state.isDrawing) return;
+  evt.preventDefault();
+  const p = getPos(evt);
+  drawConstrainedLine(state.lastPoint, p);
+  state.lastPoint = p;
+  redraw();
+}
+
+/* ====== Pintar dentro de la banda ====== */
+function drawConstrainedLine(a,b){
+  paintCtx.save();
+  setBrush(state.brushSize);
+  paintCtx.beginPath(); paintCtx.moveTo(a.x, a.y); paintCtx.lineTo(b.x, b.y);
+
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const dist = Math.hypot(dx,dy);
+  const steps = Math.max(4, Math.floor(dist / 2));
+  let painted = false;
+
+  for(let i=0;i<=steps;i++){
+    const t = i/steps;
+    const sx = a.x + dx*t; const sy = a.y + dy*t;
+    if(isInsideBand(sx, sy)){ painted = true; markCoverage(sx, sy); }
+  }
+  if(painted){
+    paintCtx.stroke();
+    clipPaintToBand();
+    updateProgress();
+  }
+  paintCtx.restore();
+}
+function isInsideBand(x, y){
+  const mx = Math.floor(x * dpr);
+  const my = Math.floor(y * dpr);
+  if(mx < 0 || my < 0 || mx >= w || my >= h) return false;
+  const idx = (my*w + mx) * 4;
+  return maskData[idx] > 10;
+}
+function clipPaintToBand(){
+  const p = paintCtx.getImageData(0,0,w,h);
+  const pd = p.data;
+  for(let i=0;i<pd.length;i+=4){
+    if(maskData[i] < 10){ pd[i+3] = 0; }
+  }
+  paintCtx.putImageData(p,0,0);
+}
+function markCoverage(x,y){
+  const r = Math.max(1, Math.floor(state.brushSize * 0.6));
+  const cx = Math.floor(x * dpr); const cy = Math.floor(y * dpr);
+  for(let yy = -r; yy<=r; yy++){
+    for(let xx = -r; xx<=r; xx++){
+      const px = cx + xx, py = cy + yy;
+      if(px<0||py<0||px>=w||py>=h) continue;
+      const i = (py*w + px)*4;
+      if(maskData[i] > 10){ state.paintedIndex.add(i); }
+    }
+  }
+}
+
+/* ====== Progreso y final ====== */
+function updateProgress(){
+  const covered = state.paintedIndex.size;
+  let pct = covered / state.maskCount;
+  if(pct > 1) pct = 1;
+  state.coverage = pct;
+  const pctText = Math.round(pct*100);
+  els.progressBar.style.setProperty('--val', pctText);
+  els.progressLabel.textContent = `Progreso ${pctText}%`;
+}
+function checkCompletion(){
+  const reached = state.coverage >= (state.goalPct - 0.0001);
+  if(reached){
+    celebrate();
+    saveProgress(currentText(), true);
+    if(state.idx === state.letters.length-1){
+      setTimeout(()=> announceNameComplete(), 400);
+    }
+  }
+}
+
+/* ====== Confetti ====== */
+function celebrate(){
+  const N = 140, pieces = [];
+  for(let i=0;i<N;i++){
+    pieces.push({ x: Math.random()* (w/dpr), y: -20 - Math.random()*200, r: 2 + Math.random()*4,
+      vx: -1 + Math.random()*2, vy: 2 + Math.random()*3, life: 140 + Math.random()*60 });
+  }
+  let t = 0;
+  (function tick(){
+    confettiCtx.clearRect(0,0,w/dpr, h/dpr);
+    for(const p of pieces){
+      p.x += p.vx; p.y += p.vy; p.vy += 0.04; p.life--;
+      confettiCtx.beginPath(); confettiCtx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+      confettiCtx.fillStyle = `hsl(${(p.x+p.y)%360}deg 80% 60%)`; confettiCtx.fill();
+    }
+    t++; if(t<180) requestAnimationFrame(tick); else confettiCtx.clearRect(0,0,w/dpr, h/dpr);
+  })();
+}
+
+function announceNameComplete(){
+  paintCtx.save();
+  paintCtx.globalAlpha = 1;
+  paintCtx.clearRect(0,0,w/dpr,h/dpr);
+  let g = paintCtx.createLinearGradient(0,0, 280,280);
+  g.addColorStop(0,'#3ddc97'); g.addColorStop(1,'#58a6ff');
+  paintCtx.fillStyle = g;
+  const fontSize = Math.min((w/dpr)*0.5, (h/dpr)*0.45);
+  paintCtx.font = `900 ${Math.floor(fontSize)}px system-ui, Arial`;
+  const m = paintCtx.measureText("ALE");
+  const x = (w/dpr - m.width)/2;
+  const y = (h/dpr + fontSize*0.38)/2;
+  paintCtx.fillText("ALE", x, y);
+  paintCtx.restore();
+  redraw();
+  speak(`¡Excelente! Completaste tu nombre: A L E. ¡Súper trabajo!`);
+}
+
+/* ====== Navegación / UI ====== */
+function currentText(){ return state.letters[state.idx]; }
+function setLetterByIndex(i){
+  state.idx = Math.max(0, Math.min(state.letters.length-1, i));
+  const txt = currentText();
+  document.getElementById('letterBadge').textContent = (txt.length>1) ? `Nombre: ${txt}` : `Letra: ${txt}`;
+  buildMasks(txt);
+  if(speakOnce) speakInstruction();
+}
+
+/* ====== Guía automática ====== */
+function demoStroke(){
+  let steps = 140;
+  const int = setInterval(()=>{
+    if(steps-- <= 0){ clearInterval(int); return; }
+    for(let tries=0; tries<150; tries++){
+      const rx = Math.random()*(w/dpr), ry = Math.random()*(h/dpr);
+      if(isInsideBand(rx, ry)){
+        const p = {x: rx, y: ry};
+        drawConstrainedLine(p, {x: rx+0.1, y: ry+0.1});
+        break;
+      }
+    }
+    redraw();
+  }, 12);
+}
+
+/* ====== Voz ====== */
+function speakInstruction(){
+  const txt = currentText();
+  const lines = {
+    "A": "Traza sobre las líneas de la A. Son líneas delgadas, no contornos anchos.",
+    "L": "Ahora la L. Pasa el dedo justo encima de la línea.",
+    "E": "Vamos con la E. Mantente pegado a la línea.",
+    "ALE": "Nivel final: escribe A L E siguiendo las líneas finas."
+  };
+  speak(lines[txt] || `Traza sobre la línea.`);
+}
+function speak(text){
+  if(!('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const selectVoice = () => {
+    const voices = speechSynthesis.getVoices();
+    const es = voices.find(v=>/es-|Spanish/i.test(v.lang));
+    if(es) u.voice = es; u.lang = es?.lang || 'es-ES';
+    u.rate = 0.98; u.pitch = 1; u.volume = 1;
+    speechSynthesis.speak(u);
+  };
+  if(speechSynthesis.getVoices().length === 0){
+    speechSynthesis.onvoiceschanged = selectVoice;
+  } else {
+    selectVoice();
+  }
+}
+
+/* ====== Persistencia (simple) ====== */
+function saveProgress(keyName, done){
+  const key = 'trace_ALE_lines';
+  const data = JSON.parse(localStorage.getItem(key) || '{}');
+  data[keyName] = done ? true : !!data[keyName];
+  localStorage.setItem(key, JSON.stringify(data));
+}
+function loadProgress(){
+  try{ return JSON.parse(localStorage.getItem('trace_ALE_lines') || '{}'); }
+  catch(e){ return {}; }
+}
+
+/* ====== Eventos ====== */
+els.canvas.addEventListener('mousedown', beginDraw);
+els.canvas.addEventListener('touchstart', beginDraw, {passive:false});
+window.addEventListener('mousemove', drawMove, {passive:false});
+window.addEventListener('touchmove', drawMove, {passive:false});
+window.addEventListener('mouseup', endDraw);
+window.addEventListener('touchend', endDraw);
+
+els.btnClear.addEventListener('click', ()=>{
+  paintCtx.setTransform(dpr,0,0,dpr,0,0);
+  paintCtx.clearRect(0,0,w/dpr,h/dpr);
+  state.coverage=0; state.paintedIndex.clear(); updateProgress(); redraw();
+});
+els.btnPrev.addEventListener('click', ()=> setLetterByIndex(state.idx-1));
+els.btnNext.addEventListener('click', ()=> setLetterByIndex(state.idx+1));
+els.btnDemo.addEventListener('click', ()=> demoStroke());
+els.btnSpeak.addEventListener('click', ()=>{ speakOnce=true; speakInstruction(); });
+els.brush.addEventListener('change', e=> setBrush(e.target.value));
+els.difficulty.addEventListener('change', e=>{
+  state.difficulty = e.target.value;
+  applyGoalFromDifficulty();
+  buildMasks(currentText());
+});
+els.btnRecalc.addEventListener('click', ()=> resizeCanvas());
+
+/* ====== Pincel ====== */
+function setBrush(size){
+  state.brushSize = parseInt(size,10);
+  paintCtx.lineCap='round';
+  paintCtx.lineJoin='round';
+  paintCtx.lineWidth = state.brushSize;
+  const g = paintCtx.createLinearGradient(0,0, 280,280);
+  g.addColorStop(0,'#3ddc97');
+  g.addColorStop(1,'#58a6ff');
+  paintCtx.strokeStyle = g;
+}
+
+/* ====== Inicio ====== */
+window.addEventListener('load', ()=>{
+  setBrush(document.getElementById('brush').value);
+  applyGoalFromDifficulty();
+  const prog = loadProgress();
+  if(prog["A"] && !prog["L"]) state.idx=1;
+  if(prog["A"] && prog["L"] && !prog["E"]) state.idx=2;
+  if(prog["A"] && prog["L"] && prog["E"]) state.idx=3;
+  setLetterByIndex(state.idx);
+  if('speechSynthesis' in window){ speechSynthesis.getVoices(); }
+});
+
+/* ====== Helpers faltantes ====== */
+function drawLetterPath(ctx, letter, box){
+  const {x, y, w: bw, h: bh} = box;
+  function P(nx, ny){ return { X: x + nx*bw, Y: y + ny*bh }; }
+  function seg(a,b){ ctx.moveTo(a.X, a.Y); ctx.lineTo(b.X, b.Y); }
+
+  if(letter === 'A'){
+    const a1 = P(0.15, 0.90), a2 = P(0.50, 0.10), a3 = P(0.85, 0.90);
+    seg(a1, a2); seg(a2, a3);
+    seg(P(0.35, 0.55), P(0.65, 0.55));
+  } else if(letter === 'L'){
+    seg(P(0.25, 0.10), P(0.25, 0.90));
+    seg(P(0.25, 0.90), P(0.80, 0.90));
+  } else if(letter === 'E'){
+    seg(P(0.80, 0.10), P(0.30, 0.10));
+    seg(P(0.30, 0.10), P(0.30, 0.90));
+    seg(P(0.30, 0.50), P(0.70, 0.50));
+    seg(P(0.30, 0.90), P(0.80, 0.90));
+  }
+}
+function currentText(){ return state.letters[state.idx]; }
+</script>
+
+<script>
+// Registrar Service Worker
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(console.error);
+  });
+}
+</script>
+</body>
+</html>
